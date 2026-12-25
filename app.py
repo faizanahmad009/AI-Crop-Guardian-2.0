@@ -227,9 +227,7 @@ try:
     model, class_names = load_ai_model()
     detected_disease = None
 except Exception as e:
-    st.error(f"Could not load AI model: {e}")
-    st.stop()
-
+    st.error(f"Assistant error: {type(e).__name__}: {e}")
 # ---------------- UPLOAD ----------------
 
 st.markdown("## 🔬 Plant Disease Scanner")
