@@ -1,4 +1,4 @@
-from openai import OpenAI
+from google import genai
 import streamlit as st
 import tensorflow as tf
 import numpy as np
@@ -394,36 +394,52 @@ st.markdown("""
     Intelligent Agriculture for a Healthier Future
 </div>
 """, unsafe_allow_html=True)
-# ==========================================
-# AI AGRICULTURAL ASSISTANT
-# ==========================================
+
+# ==================================================
+# AI AGRICULTURAL ASSISTANT - GOOGLE GEMINI
+# AI CROP GUARDIAN 2.0
+# ==================================================
 
 st.markdown("---")
 
 st.markdown("""
 <div class="hero">
-    <div class="hero-title">🤖 AI Agricultural Assistant</div>
+    <div class="hero-title">
+        🤖 AI Agricultural Assistant
+    </div>
     <div class="hero-subtitle">
         Your intelligent farming companion
     </div>
 </div>
 """, unsafe_allow_html=True)
 
-language = st.selectbox(
-    "Choose your language / زبان منتخب کریں",
-    ["English", "اردو"]
+st.write(
+    "Get help with plant diseases, crop treatment, "
+    "prevention and farming practices."
 )
 
-st.write("Ask anything about crop diseases, treatment and prevention.")
+# Language selection
+language = st.selectbox(
+    "Choose your language / زبان منتخب کریں",
+    ["English", "اردو"],
+    key="gemini_language"
+)
 
+# Initialize chat history
 if "chat_history" not in st.session_state:
     st.session_state.chat_history = []
 
-# Show previous messages
+# Display previous messages
 for message in st.session_state.chat_history:
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
 
+# Clear conversation
+if st.button("🗑️ Clear Chat"):
+    st.session_state.chat_history = []
+    st.rerun()
+
+# Chat input
 question = st.chat_input(
     "Ask your farming question..."
     if language == "English"
@@ -432,65 +448,111 @@ question = st.chat_input(
 
 if question:
 
+    # Show farmer's question
+    st.session_state.chat_history.append({
+        "role": "user",
+        "content": question
+    })
+
+    with st.chat_message("user"):
+        st.markdown(question)
+
     try:
-        api_key = st.secrets["OPENAI_API_KEY"]
-        client = OpenAI(api_key=api_key)
+        # Read Gemini API key securely
+        api_key = st.secrets["GEMINI_API_KEY"]
 
-        st.session_state.chat_history.append({
-            "role": "user",
-            "content": question
-        })
+        # Connect to Google Gemini
+        client = genai.Client(api_key=api_key)
 
-        with st.chat_message("user"):
-            st.markdown(question)
-
-        disease_context = (
-            detected_disease
-            if detected_disease
-            else "No disease has been detected in this session."
+        # Get current detected disease, if available
+        disease_context = globals().get(
+            "detected_disease",
+            None
         )
 
-        instructions = f"""
-        You are AI Crop Guardian 2.0, an expert agricultural assistant.
+        if not disease_context:
+            disease_context = (
+                "No plant disease has been detected yet."
+            )
 
-        Help farmers with:
-        - Plant disease identification information
-        - Treatment and prevention
-        - Organic and conventional management
-        - Crop care and farming practices
+        # Prepare conversation history
+        conversation = ""
 
-        Current detected disease: {disease_context}
+        # Send recent messages to keep the prompt manageable
+        for message in st.session_state.chat_history[-12:]:
+            role = (
+                "Farmer"
+                if message["role"] == "user"
+                else "Assistant"
+            )
 
-        Respond in {"Urdu" if language == "اردو" else "English"}.
+            conversation += (
+                f"\n{role}: {message['content']}\n"
+            )
 
-        Give practical, clear and safe advice.
-        Never invent pesticide dosages.
-        Recommend following local product labels and agricultural
-        expert guidance before applying chemicals.
-        Explain uncertainty when a diagnosis is not confirmed.
-        """
+        # Instructions for Gemini
+        prompt = f"""
+You are AI Crop Guardian 2.0, a helpful agricultural assistant.
 
+YOUR RESPONSIBILITIES:
+1. Explain plant diseases and their symptoms.
+2. Suggest safe disease prevention methods.
+3. Explain organic and conventional treatment options.
+4. Help with crop care and irrigation.
+5. Provide general soil and fertilizer guidance.
+6. Help farmers understand agricultural problems.
+
+CURRENT DETECTED DISEASE:
+{disease_context}
+
+IMPORTANT RULES:
+- Reply in {"Urdu" if language == "اردو" else "English"}.
+- Use simple language that farmers can understand.
+- Give practical advice in clear steps.
+- Use headings and bullet points when helpful.
+- Never pretend an uncertain diagnosis is confirmed.
+- Never invent pesticide doses or chemical instructions.
+- Advise farmers to follow product labels and local
+  agricultural expert guidance before using chemicals.
+- Explain that AI advice does not replace an agricultural expert.
+
+CONVERSATION:
+{conversation}
+
+Answer the farmer's latest question.
+"""
+
+        # Generate response
         with st.chat_message("assistant"):
 
-            with st.spinner("Preparing agricultural advice..."):
+            with st.spinner(
+                "🌱 Gemini is preparing agricultural advice..."
+            ):
 
-                response = client.responses.create(
-                    model="gpt-6.3-astra",
-                    instructions=instructions,
-                    input=st.session_state.chat_history
+                response = client.models.generate_content(
+                    model="gemini-3.8-flash",
+                    contents=prompt
                 )
 
-                answer = response.output_text
+                answer = response.text
+
+                if not answer:
+                    answer = (
+                        "Sorry, I could not generate an answer. "
+                        "Please try again."
+                    )
 
             st.markdown(answer)
 
+        # Save response
         st.session_state.chat_history.append({
             "role": "assistant",
             "content": answer
         })
 
     except Exception as e:
+
         st.error(
-            "Assistant error. Please check your API key "
-            "and API account access."
+            f"Gemini Assistant Error: {type(e).__name__}: {e}"
         )
+
