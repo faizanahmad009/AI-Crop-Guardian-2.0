@@ -1,12 +1,13 @@
-
 import streamlit as st
 import tensorflow as tf
 import numpy as np
 import json
 import matplotlib.pyplot as plt
-from pathlib import Path
 
 from PIL import Image
+from pathlib import Path
+
+# ---------------- PAGE CONFIG ----------------
 
 st.set_page_config(
     page_title="AI Crop Guardian 2.0",
@@ -14,56 +15,137 @@ st.set_page_config(
     layout="wide"
 )
 
-PROJECT_DIR = str(Path(__file__).resolve().parent)
+PROJECT_DIR = Path(__file__).resolve().parent
+
+# ---------------- PREMIUM DESIGN ----------------
+
+st.markdown("""
+<style>
+
+.stApp {
+    background:
+        radial-gradient(ellipse at top left, #214c35 0%, transparent 45%),
+        linear-gradient(135deg, #071b13, #102b1d 55%, #071810);
+    color: #f0f7ef;
+}
+
+header[data-testid="stHeader"] {
+    background: transparent;
+}
+
+.block-container {
+    max-width: 1200px;
+    padding-top: 2rem;
+    padding-bottom: 3rem;
+}
+
+h1, h2, h3, p, label {
+    color: #f0f7ef !important;
+}
+
+.hero {
+    padding: 35px;
+    border: 1px solid #426d50;
+    border-radius: 24px;
+    background: linear-gradient(120deg, #183e2a, #10291c);
+    margin-bottom: 25px;
+    box-shadow: 0 12px 35px #00000040;
+}
+
+.hero-title {
+    font-size: 38px;
+    font-weight: 800;
+    color: #d8f5d2;
+}
+
+.hero-subtitle {
+    font-size: 16px;
+    color: #b6d6b8;
+}
+
+.panel {
+    background: #153323;
+    border: 1px solid #355d42;
+    border-radius: 20px;
+    padding: 24px;
+    margin-bottom: 18px;
+}
+
+.result-title {
+    color: #b8f5a9;
+    font-size: 27px;
+    font-weight: 800;
+}
+
+.metric {
+    background: #1d432d;
+    border: 1px solid #497654;
+    border-radius: 16px;
+    padding: 20px;
+    text-align: center;
+}
+
+.metric-value {
+    font-size: 32px;
+    font-weight: 800;
+    color: #b7f5a7;
+}
+
+.metric-label {
+    color: #c0d9c2;
+    font-size: 13px;
+}
+
+div.stButton > button {
+    background: linear-gradient(90deg, #64b85c, #a0d977);
+    color: #092012;
+    border: none;
+    border-radius: 12px;
+    font-weight: 700;
+}
+
+div.stButton > button:hover {
+    background: #b5ef91;
+    color: #092012;
+}
+
+[data-testid="stFileUploader"] {
+    background: #173b28;
+    border: 1px dashed #8bc77e;
+    border-radius: 18px;
+    padding: 20px;
+}
+
+.stProgress > div > div > div > div {
+    background-color: #8bd878;
+}
+
+footer {
+    visibility: hidden;
+}
+
+</style>
+""", unsafe_allow_html=True)
+
+# ---------------- LOAD MODEL ----------------
 
 @st.cache_resource
 def load_ai_model():
+
     model = tf.keras.models.load_model(
-       f"{PROJECT_DIR}/best_model.keras"
+        PROJECT_DIR / "best_model.keras"
     )
 
-    with open(f"{PROJECT_DIR}/class_names.json") as f:
+    with open(PROJECT_DIR / "class_names.json") as f:
         classes = json.load(f)
 
     return model, classes
 
-model, class_names = load_ai_model()
 
-st.title("🌿 AI Crop Guardian 2.0")
-st.subheader("Intelligent Plant Disease Detection")
+# ---------------- GRAD-CAM ----------------
 
-st.write(
-    "Upload a leaf image to identify possible crop diseases "
-    "using Artificial Intelligence."
-)
+def generate_gradcam(model, image_array, predicted_class):
 
-uploaded_file = st.file_uploader(
-    "Upload a leaf photograph",
-    type=["jpg", "jpeg", "png"]
-)
-
-if uploaded_file:
-
-    image = Image.open(uploaded_file).convert("RGB")
-    image = image.resize((224, 224))
-
-    image_array = np.array(image, dtype=np.float32)
-    image_batch = np.expand_dims(image_array, axis=0)
-
-    predictions = model.predict(image_batch, verbose=0)
-
-    predicted_class = int(np.argmax(predictions[0]))
-    confidence = float(predictions[0][predicted_class]) * 100
-
-    st.image(image, caption="Uploaded leaf image", width=350)
-
-    st.success(
-        f"Prediction: {class_names[predicted_class].replace('___', ' - ').replace('_', ' ')}"
-    )
-
-    st.metric("Prediction confidence", f"{confidence:.2f}%")
-
-    # Grad-CAM
     base_model = next(
         layer for layer in model.layers
         if isinstance(layer, tf.keras.Model)
@@ -82,7 +164,12 @@ if uploaded_file:
     classifier_layer = model.layers[-1]
 
     with tf.GradientTape() as tape:
-        feature_maps = base_model(image_batch, training=False)
+
+        feature_maps = base_model(
+            image_array,
+            training=False
+        )
+
         tape.watch(feature_maps)
 
         x = pool_layer(feature_maps)
@@ -93,7 +180,10 @@ if uploaded_file:
 
     gradients = tape.gradient(score, feature_maps)
 
-    weights = tf.reduce_mean(gradients, axis=(0, 1, 2))
+    weights = tf.reduce_mean(
+        gradients,
+        axis=(0, 1, 2)
+    )
 
     heatmap = tf.reduce_sum(
         feature_maps[0] * weights,
@@ -101,30 +191,205 @@ if uploaded_file:
     )
 
     heatmap = tf.maximum(heatmap, 0)
-    heatmap = heatmap / (tf.reduce_max(heatmap) + 1e-8)
+
+    heatmap = heatmap / (
+        tf.reduce_max(heatmap) + 1e-8
+    )
 
     heatmap = tf.image.resize(
         heatmap[..., tf.newaxis],
         (224, 224)
     ).numpy().squeeze()
 
-    st.subheader("🔍 Grad-CAM Explainability")
+    return heatmap
 
-    fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+
+# ---------------- HEADER ----------------
+
+st.markdown("""
+<div class="hero">
+    <div class="hero-title">🌿 AI Crop Guardian 2.0</div>
+    <div class="hero-subtitle">
+        Smart Agriculture • Artificial Intelligence • Plant Health
+    </div>
+    <br>
+    <p>
+        Protect your crops with intelligent plant disease detection
+        and explainable artificial intelligence.
+    </p>
+</div>
+""", unsafe_allow_html=True)
+
+# ---------------- MODEL ----------------
+
+try:
+    model, class_names = load_ai_model()
+except Exception as e:
+    st.error(f"Could not load AI model: {e}")
+    st.stop()
+
+# ---------------- UPLOAD ----------------
+
+st.markdown("## 🔬 Plant Disease Scanner")
+
+st.markdown("""
+<div class="panel">
+    <h3>Upload your leaf photograph</h3>
+    <p>Choose a clear JPG or PNG image of a plant leaf.</p>
+</div>
+""", unsafe_allow_html=True)
+
+uploaded_file = st.file_uploader(
+    "Choose a leaf image",
+    type=["jpg", "jpeg", "png"]
+)
+
+# ---------------- PREDICTION ----------------
+
+if uploaded_file:
+
+    image = Image.open(uploaded_file).convert("RGB")
+    image = image.resize((224, 224))
+
+    image_array = np.asarray(
+        image,
+        dtype=np.float32
+    )
+
+    image_batch = np.expand_dims(
+        image_array,
+        axis=0
+    )
+
+    with st.spinner("AI is examining your leaf..."):
+
+        predictions = model.predict(
+            image_batch,
+            verbose=0
+        )[0]
+
+        predicted_class = int(np.argmax(predictions))
+        confidence = float(predictions[predicted_class]) * 100
+
+        heatmap = generate_gradcam(
+            model,
+            image_batch,
+            predicted_class
+        )
+
+    disease = (
+        class_names[predicted_class]
+        .replace("___", " - ")
+        .replace("_", " ")
+    )
+
+    st.markdown("---")
+    st.markdown("## 🌱 Diagnosis Results")
+
+    col1, col2 = st.columns([1, 1])
+
+    with col1:
+        st.markdown('<div class="panel">', unsafe_allow_html=True)
+        st.image(image, caption="Uploaded leaf photograph",
+                 use_container_width=True)
+        st.markdown('</div>', unsafe_allow_html=True)
+
+    with col2:
+        st.markdown(f"""
+        <div class="panel">
+            <p style="color:#b6d6b8;">AI PREDICTION</p>
+            <div class="result-title">{disease}</div>
+            <br>
+            <div class="metric">
+                <div class="metric-value">{confidence:.2f}%</div>
+                <div class="metric-label">Model confidence</div>
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+
+        st.progress(confidence / 100)
+
+    # TOP PREDICTIONS
+
+    st.markdown("### 📊 Top 3 Predictions")
+
+    top_indices = np.argsort(predictions)[-3:][::-1]
+
+    for index in top_indices:
+        name = (
+            class_names[index]
+            .replace("___", " - ")
+            .replace("_", " ")
+        )
+
+        score = float(predictions[index])
+
+        st.write(f"**{name}** — {score * 100:.2f}%")
+        st.progress(score)
+
+    # GRAD CAM
+
+    st.markdown("---")
+    st.markdown("## 🔍 Explainable AI — Grad-CAM")
+
+    st.markdown("""
+    <div class="panel">
+        The heatmap highlights image regions that influenced
+        the model's prediction. It is an explanation aid,
+        not proof of disease location.
+    </div>
+    """, unsafe_allow_html=True)
+
+    fig, axes = plt.subplots(1, 2, figsize=(12, 5))
 
     axes[0].imshow(image)
-    axes[0].set_title("Original Image")
+    axes[0].set_title("Original Leaf")
     axes[0].axis("off")
 
     axes[1].imshow(image)
-    axes[1].imshow(heatmap, cmap="jet", alpha=0.45)
-    axes[1].set_title("Disease Heatmap")
+    axes[1].imshow(
+        heatmap,
+        cmap="jet",
+        alpha=0.45
+    )
+    axes[1].set_title("AI Attention Heatmap")
     axes[1].axis("off")
+
+    fig.patch.set_facecolor("#153323")
 
     st.pyplot(fig)
     plt.close(fig)
 
-st.caption(
-    "AI Crop Guardian 2.0 | AI-assisted crop disease screening. "
-    "Confirm important diagnoses with an agricultural expert."
-)
+    st.info(
+        "AI predictions are screening results. "
+        "Consult an agricultural expert before treatment."
+    )
+
+else:
+
+    st.markdown("""
+    <div class="panel">
+        <h3>🌾 Ready to protect your crops?</h3>
+        <p>
+            Upload a plant leaf photograph above to begin
+            your AI-powered disease analysis.
+        </p>
+        <p>
+            ✓ 38 crop and disease categories<br>
+            ✓ Deep learning detection<br>
+            ✓ Confidence scores<br>
+            ✓ Grad-CAM explainability
+        </p>
+    </div>
+    """, unsafe_allow_html=True)
+
+# ---------------- FOOTER ----------------
+
+st.markdown("---")
+
+st.markdown("""
+<div style="text-align:center; color:#a8c9ad; padding:20px;">
+    🌿 <b>AI Crop Guardian 2.0</b><br>
+    Intelligent Agriculture for a Healthier Future
+</div>
+""", unsafe_allow_html=True)
