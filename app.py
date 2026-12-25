@@ -1,3 +1,4 @@
+from openai import OpenAI
 import streamlit as st
 import tensorflow as tf
 import numpy as np
@@ -224,6 +225,7 @@ st.markdown("""
 
 try:
     model, class_names = load_ai_model()
+    detected_disease = None
 except Exception as e:
     st.error(f"Could not load AI model: {e}")
     st.stop()
@@ -282,6 +284,7 @@ if uploaded_file:
         .replace("___", " - ")
         .replace("_", " ")
     )
+    detected_disease = disease
 
     st.markdown("---")
     st.markdown("## 🌱 Diagnosis Results")
@@ -393,3 +396,103 @@ st.markdown("""
     Intelligent Agriculture for a Healthier Future
 </div>
 """, unsafe_allow_html=True)
+# ==========================================
+# AI AGRICULTURAL ASSISTANT
+# ==========================================
+
+st.markdown("---")
+
+st.markdown("""
+<div class="hero">
+    <div class="hero-title">🤖 AI Agricultural Assistant</div>
+    <div class="hero-subtitle">
+        Your intelligent farming companion
+    </div>
+</div>
+""", unsafe_allow_html=True)
+
+language = st.selectbox(
+    "Choose your language / زبان منتخب کریں",
+    ["English", "اردو"]
+)
+
+st.write("Ask anything about crop diseases, treatment and prevention.")
+
+if "chat_history" not in st.session_state:
+    st.session_state.chat_history = []
+
+# Show previous messages
+for message in st.session_state.chat_history:
+    with st.chat_message(message["role"]):
+        st.markdown(message["content"])
+
+question = st.chat_input(
+    "Ask your farming question..."
+    if language == "English"
+    else "اپنا زرعی سوال پوچھیں..."
+)
+
+if question:
+
+    try:
+        api_key = st.secrets["OPENAI_API_KEY"]
+        client = OpenAI(api_key=api_key)
+
+        st.session_state.chat_history.append({
+            "role": "user",
+            "content": question
+        })
+
+        with st.chat_message("user"):
+            st.markdown(question)
+
+        disease_context = (
+            detected_disease
+            if detected_disease
+            else "No disease has been detected in this session."
+        )
+
+        instructions = f"""
+        You are AI Crop Guardian 2.0, an expert agricultural assistant.
+
+        Help farmers with:
+        - Plant disease identification information
+        - Treatment and prevention
+        - Organic and conventional management
+        - Crop care and farming practices
+
+        Current detected disease: {disease_context}
+
+        Respond in {"Urdu" if language == "اردو" else "English"}.
+
+        Give practical, clear and safe advice.
+        Never invent pesticide dosages.
+        Recommend following local product labels and agricultural
+        expert guidance before applying chemicals.
+        Explain uncertainty when a diagnosis is not confirmed.
+        """
+
+        with st.chat_message("assistant"):
+
+            with st.spinner("Preparing agricultural advice..."):
+
+                response = client.responses.create(
+                    model="gpt-6.3-astra",
+                    instructions=instructions,
+                    input=st.session_state.chat_history
+                )
+
+                answer = response.output_text
+
+            st.markdown(answer)
+
+        st.session_state.chat_history.append({
+            "role": "assistant",
+            "content": answer
+        })
+
+    except Exception as e:
+        st.error(
+            "Assistant error. Please check your API key "
+            "and API account access."
+        )
