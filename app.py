@@ -19,10 +19,10 @@ PROJECT_DIR = str(Path(__file__).resolve().parent)
 @st.cache_resource
 def load_ai_model():
     model = tf.keras.models.load_model(
-        f"{PROJECT_DIR}/models/best_model.keras"
+       f"{PROJECT_DIR}/best_model.keras"
     )
 
-    with open(f"{PROJECT_DIR}/models/class_names.json") as f:
+    with open(f"{PROJECT_DIR}/class_names.json") as f:
         classes = json.load(f)
 
     return model, classes
